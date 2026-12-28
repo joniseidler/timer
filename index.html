@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Meine Timer</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Timer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121316);--ink:light-dark(#15161a,#f6f5f2);--inv:light-dark(#fff,#15161a);
+--c0:light-dark(#a9dcff,#0f3f5e);--c1:light-dark(#ffd867,#574000);--c2:light-dark(#ffb8a6,#6b2618);--c3:light-dark(#d3c4ff,#3c2c73);--c4:light-dark(#a8e8d6,#0d4a43)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--page,var(--bg));color:var(--ink);font:500 17px/1.45 -apple-system,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:34px;line-height:1.05;font-weight:700;margin:0;letter-spacing:-.02em;overflow-wrap:anywhere}
+p{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;padding:0}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{min-height:100vh;min-height:100dvh;max-width:560px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(24px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:20px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.top button{font-weight:600}
+.main{display:block;width:100%;min-height:58px;border-radius:18px;background:var(--ink);color:var(--inv);font-weight:600;font-size:18px;padding:0 20px}
+.soft{display:block;width:100%;min-height:52px;border-radius:18px;font-weight:600;padding:0 20px;box-shadow:inset 0 0 0 2px var(--ink)}
+.foot{margin-top:auto;display:grid;gap:12px}
+.tip{padding:14px 16px;border-radius:16px;background:var(--c1)}
+.cards{display:grid;gap:12px}
+.card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 16px;width:100%;text-align:left;padding:18px 20px;border-radius:22px;color:var(--ink)}
+.card b{grid-column:1/-1;font-weight:600;overflow-wrap:anywhere}
+.card .d{font-size:44px;line-height:1;font-weight:700;letter-spacing:-.03em}
+.card .d small{font-size:17px;font-weight:500;letter-spacing:0;margin-left:6px}
+.card .t{font-size:20px;line-height:1.2}
+.mid{flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;padding-block:12px}
+.big{font-size:clamp(110px,40vw,210px);line-height:.85;font-weight:700;letter-spacing:-.06em}
+.big.l{font-size:clamp(80px,28vw,150px)}
+.unit{font-size:24px;font-weight:600}
+.hms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--ink);padding-top:14px}
+.hms b{display:block;font-size:40px;line-height:1.05;font-weight:600;letter-spacing:-.02em}
+.why{font-size:28px;line-height:1.25;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
+.hms span,.hint{font-size:15px}
+.field{display:grid;gap:8px;font-weight:600}
+.field input,.field textarea{width:100%;font-weight:500;font-size:19px;min-height:56px;padding:14px 16px;border:2px solid var(--ink);border-radius:16px;background:transparent;resize:none}
+::placeholder{color:inherit;opacity:.65}
+</style>
+<main id="app"><p>Lädt …</p></main>
+<script>
+{
+const app=document.getElementById('app'),DAY=864e5,WAIT=6e5;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+let kept=true;
+const p2=n=>String(n).padStart(2,'0');
+
+/* Alles liegt nur in diesem Browser. Es wird nichts verschickt. */
+const KEY='timers.v1';
+let T=load(KEY,{});
+let S={view:'list',id:null,draft:{},end:0,ask:false};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(T));kept=true}catch{kept=false}note()};
+const patch=(id,data)=>{if(T[id]){T[id]={...T[id],...data};save()}};
+const list=()=>Object.values(T).sort((a,b)=>a.made-b.made);
+const cur=()=>T[S.id];
+
+const status=()=>kept?'':'Speichern klappt gerade nicht. Mach ein Backup.';
+const inTab=/iPhone|iPad/.test(navigator.userAgent)&&!navigator.standalone;
+const tip=()=>inTab?'<p class="tip">Tipp zuerst auf „Teilen“ und dann „Zum Home-Bildschirm“. Leg deine Timer erst dort an, hier im Browser gehen sie verloren.</p>':'';
+function note(){const n=document.getElementById('st');if(n)n.textContent=status()}
+
+const field=(id,label,ph,val,type='text')=>`<label class="field" for="${id}">${label}<input id="${id}" type="${type}" placeholder="${ph}" value="${esc(S.draft[id]??val)}" ${type==='text'?'maxlength="60" autocomplete="off"':''}></label>`;
+const area=(id,label,ph,val)=>`<label class="field" for="${id}">${label}<textarea id="${id}" rows="3" maxlength="1000" placeholder="${ph}">${esc(S.draft[id]??val)}</textarea></label>`;
+const localStr=ms=>{const d=new Date(ms);return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`};
+const top=(back,right='')=>`<div class="top"><button data-a="${back}">Zurück</button>${right}</div>`;
+
+const views={
+  list(){
+    const l=list();
+    if(!l.length)return views.add(true);
+    return `<div class="top"><h1>Meine Timer</h1><button data-a="backup">Backup</button></div>${tip()}<div class="cards">${l.map(t=>`<button class="card" data-a="open" data-id="${esc(t.id)}" style="background:var(--c${t.c%5|0})"><b>${esc(t.name)}</b>${t.start?`<span class="d num"><span data-t="d" data-id="${esc(t.id)}"></span><small data-t="u" data-id="${esc(t.id)}"></small></span><span class="t num" data-t="hms" data-id="${esc(t.id)}"></span>`:'<span>Noch nicht gestartet</span>'}</button>`).join('')}</div>
+    <div class="foot"><p class="hint" id="st">${status()}</p><button class="main" data-a="new">Neuer Timer</button></div>`;
+  },
+  add(first){
+    return `${first?tip()+'<div class="top"><span></span><button data-a="backup">Backup</button></div>':top('list')}<form class="mid" data-f="add"><h1>Worauf willst du verzichten?</h1>${field('newname','Name','z. B. Kein Zucker','')}<button class="main">Timer anlegen</button></form>`;
+  },
+  backup(){
+    const l=list();
+    return `${top('list')}<div class="mid"><h1>Backup</h1>
+    ${l.length?'<p>Kopier den Text und heb ihn in einer Notiz auf. Damit holst du deine Timer auf einem neuen Handy zurück.</p><button class="main" data-a="copy">Backup kopieren</button>':''}
+    ${area('restore','Backup einfügen','Text hier einfügen','')}
+    <button class="${l.length?'soft':'main'}" data-a="restore">Wiederherstellen</button><p id="err" role="status"></p></div>`;
+  },
+  timer(){
+    const t=cur();
+    const head=top('list','<button data-a="edit">Bearbeiten</button>');
+    if(!t.start)return `${head}<div class="mid"><h1>${esc(t.name)}</h1><div class="big l num">0</div><div class="unit">Tage</div>${area("why","Warum machst du das?","Wird dir gezeigt, wenn du schwach wirst.",t.note)}</div><div class="foot"><button class="main" data-a="start">Start</button></div>`;
+    if(S.ask)return `${head}<div class="mid"><h1>Auf null setzen?</h1><p>Der Zähler beginnt jetzt neu. Dein Rekord bleibt gespeichert.</p></div><div class="foot"><button class="main" data-a="restart">Ja, neu starten</button><button class="soft" data-a="noask">Abbrechen</button></div>`;
+    return `${head}<div class="mid"><h1>${esc(t.name)}</h1><div class="big num" data-t="d" data-fit></div><div class="unit" data-t="u"></div>
+    <div class="hms num"><div><b data-t="h"></b><span>Std</span></div><div><b data-t="m"></b><span>Min</span></div><div><b data-t="s"></b><span>Sek</span></div></div>
+    <p>Rekord: <span class="num" data-t="best"></span></p></div>
+    <div class="foot"><button class="main" data-a="weak">Ich werd grad schwach</button><button class="soft" data-a="ask">Neu starten</button></div>`;
+  },
+  weak(){
+    const t=cur();
+    const show=t.note&&S.draft.why==null;
+    return `${top('calm')}<div class="mid">${show?`<p>Deine Notiz</p><p class="why">${esc(t.note)}</p>`:''}<h1 data-t="wait"></h1><div class="big l num" data-t="cd"></div>
+    ${show?'':area('why','Notiz an mich','Warum mach ich das?',t.note)}</div>
+    <div class="foot"><button class="main" data-a="calm">Geht wieder</button></div>`;
+  },
+  edit(){
+    const t=cur();
+    return `${top('open')}<form class="mid" data-f="edit"><h1>Bearbeiten</h1>${field('ename','Name','',t.name)}${t.start?field('estart','Gestartet am','',localStr(t.start),'datetime-local'):''}${area('enote','Notiz an mich','Warum mach ich das?',t.note)}<p class="hint" id="err" role="alert"></p><button class="main">Speichern</button></form>
+    <div class="foot"><button class="soft" data-a="${S.ask?'del':'askdel'}">${S.ask?'Wirklich löschen?':'Timer löschen'}</button></div>`;
+  }
+};
+function render(){
+  if(!/list|add|backup/.test(S.view)&&!cur())S={...S,view:'list',id:null,ask:false};
+  app.innerHTML=views[S.view]();
+  document.body.style.setProperty('--page',/list|add|backup/.test(S.view)?'var(--bg)':`var(--c${cur().c%5|0})`);
+  document.querySelector('[name=theme-color]').content=getComputedStyle(document.body).backgroundColor;
+  tick();
+}
+let wait;
+const go=(view,x={})=>{saveNote();S={...S,view,ask:false,draft:{},...x};render();scrollTo(0,0)};
+
+const parts=ms=>{const s=Math.max(0,Math.floor(ms/1000));return{d:Math.floor(s/86400),h:p2(Math.floor(s/3600)%24),m:p2(Math.floor(s/60)%60),s:p2(s%60)}};
+const span=ms=>{const x=parts(ms);return `${x.d} ${x.d===1?'Tag':'Tage'}, ${x.h}:${x.m}:${x.s}`};
+function tick(){
+  const now=Date.now(),left=S.end-now;
+  app.querySelectorAll('[data-t]').forEach(e=>{
+    const k=e.dataset.t;let v;
+    if(k==='wait')v=left>0?'Warte noch kurz':'10 Minuten geschafft';
+    else if(k==='cd'){const s=Math.max(0,Math.ceil(left/1000));v=Math.floor(s/60)+':'+p2(s%60)}
+    else{
+      const t=T[e.dataset.id||S.id];if(!t||!t.start)return;
+      const ms=now-t.start,x=parts(ms);
+      v=k==='u'?(x.d===1?'Tag':'Tage'):k==='hms'?`${x.h}:${x.m}:${x.s}`:k==='best'?span(Math.max(t.best||0,ms)):String(x[k]);
+      if('fit' in e.dataset)e.classList.toggle('l',v.length>3);
+    }
+    if(e.textContent!==v)e.textContent=v;
+  });
+}
+
+const saveNote=()=>{clearTimeout(wait);if(/weak|timer/.test(S.view)&&S.draft.why!=null&&cur()&&S.draft.why!==(cur().note||''))patch(S.id,{note:S.draft.why})};
+const act={
+  list:()=>go('list',{id:null}),
+  new:()=>{go('add');document.getElementById('newname').focus()},
+  open:b=>go('timer',{id:b.dataset.id||S.id}),
+  edit:()=>go('edit'),
+  start:()=>{patch(S.id,{start:Date.now()});go('timer')},
+  ask:()=>{S.ask=true;render()},
+  noask:()=>{S.ask=false;render()},
+  askdel:()=>{S.ask=true;render()},
+  restart:()=>{const t=cur(),n=Date.now();patch(S.id,{best:Math.max(t.best||0,n-t.start),start:n});go('timer')},
+  del:()=>{delete T[S.id];save();go('list',{id:null})},
+  backup:()=>go('backup'),
+  copy:async()=>{
+    const txt=JSON.stringify(list()),m=document.getElementById('err');
+    try{await navigator.clipboard.writeText(txt);m.textContent='Kopiert.'}
+    catch{const a=document.getElementById('restore');a.value=txt;a.focus();a.select();m.textContent='Kopier den markierten Text.'}
+  },
+  restore:()=>{
+    const m=document.getElementById('err'),num=n=>Number.isFinite(n)&&n>0?n:0;
+    try{
+      const got=JSON.parse(document.getElementById('restore').value).filter(t=>t&&/^t[a-z0-9]+$/.test(t.id)&&typeof t.name==='string'&&t.name.trim());
+      if(!got.length)throw 0;
+      got.forEach(t=>T[t.id]={id:t.id,name:t.name.slice(0,60),c:num(t.c)%5|0,made:num(t.made),start:Math.min(num(t.start),Date.now()),best:num(t.best),note:String(t.note||'').slice(0,1000)});
+      save();go('list',{id:null});
+    }catch{m.textContent='Das ist kein gültiges Backup. Kopier den ganzen Text.'}
+  },
+  weak:()=>go('weak',{end:Date.now()+WAIT}),
+  calm:()=>{go('timer',{end:0})}
+};
+app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act[b.dataset.a](b)});
+app.addEventListener('input',e=>{S.draft[e.target.id]=e.target.value;if(e.target.id==='why'){clearTimeout(wait);wait=setTimeout(saveNote,700)}});
+app.addEventListener('submit',e=>{
+  e.preventDefault();
+  if(e.target.dataset.f==='add'){
+    const i=document.getElementById('newname'),name=i.value.trim();
+    if(!name)return i.focus();
+    const used=list().map(t=>t.c),free=[0,1,2,3,4].find(c=>!used.includes(c))??used.length%5;
+    const id='t'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    T[id]={id,name,c:free,made:Date.now(),start:0,best:0,note:''};save();navigator.storage?.persist?.().catch(()=>{});
+    document.activeElement?.blur();go('timer',{id});
+  }else{
+    const t=cur(),name=document.getElementById('ename').value.trim(),s=document.getElementById('estart'),d={};
+    const err=m=>document.getElementById('err').textContent=m;
+    if(!name)return err('Gib dem Timer einen Namen.');
+    if(name!==t.name)d.name=name;
+    const nt=document.getElementById('enote').value.trim();if(nt!==(t.note||''))d.note=nt;
+    if(s&&s.value!==localStr(t.start)){
+      const ms=new Date(s.value).getTime();
+      if(!ms)return err('Wähl ein Datum mit Uhrzeit.');
+      if(ms>Date.now())return err('Der Start darf nicht in der Zukunft liegen.');
+      d.start=ms;
+    }
+    if(Object.keys(d).length)patch(S.id,d);
+    document.activeElement?.blur();go('timer');
+  }
+});
+addEventListener('pagehide',saveNote);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveNote();else tick()});
+setInterval(tick,250);
+
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
